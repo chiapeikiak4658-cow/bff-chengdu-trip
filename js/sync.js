@@ -53,7 +53,8 @@
     }
 
     try {
-      client = global.supabase.createClient(s.supabaseUrl.trim(), s.supabaseAnonKey.trim());
+      const cleanUrl = s.supabaseUrl.trim().replace(/\/rest\/v1\/?$/i, '').replace(/\/+$/, '');
+      client = global.supabase.createClient(cleanUrl, s.supabaseAnonKey.trim());
       const res = await client.auth.getSession();
       const session = res && res.data && res.data.session;
       if (session && session.user) {

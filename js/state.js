@@ -15,32 +15,30 @@
     return (prefix || 'id') + '-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
   }
 
+  const DEFAULT_SUPABASE_URL = 'https://zircfwchexloehmkfgtu.supabase.co';
+  const DEFAULT_SUPABASE_KEY = 'sb_publishable_5tSunMMjoaT01aA0Gi6sMw_GmozUxeM';
+
   function loadSettings() {
+    const defaults = {
+      currentMember: 'Pei Kiak',
+      googleMapsApiKey: '',
+      supabaseUrl: DEFAULT_SUPABASE_URL,
+      supabaseAnonKey: DEFAULT_SUPABASE_KEY,
+      displayCurrency: 'SGD'
+    };
     try {
       const raw = localStorage.getItem(SETTINGS_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        return Object.assign(
-          {
-            currentMember: 'Pei Kiak',
-            googleMapsApiKey: '',
-            supabaseUrl: '',
-            supabaseAnonKey: '',
-            displayCurrency: 'SGD'
-          },
-          parsed
-        );
+        const merged = Object.assign({}, defaults, parsed);
+        if (!merged.supabaseUrl) merged.supabaseUrl = DEFAULT_SUPABASE_URL;
+        if (!merged.supabaseAnonKey) merged.supabaseAnonKey = DEFAULT_SUPABASE_KEY;
+        return merged;
       }
     } catch (e) {
       // ignore storage errors
     }
-    return {
-      currentMember: 'Pei Kiak',
-      googleMapsApiKey: '',
-      supabaseUrl: '',
-      supabaseAnonKey: '',
-      displayCurrency: 'SGD'
-    };
+    return defaults;
   }
 
   function saveSettings(next) {
