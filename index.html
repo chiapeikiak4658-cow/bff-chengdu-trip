@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>BFF成都旅行 | Travel Planner &amp; Expense Tracker</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Noto+Sans+SC:wght@400;500;600;700&family=Noto+Serif+SC:wght@600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/styles.css" />
+  <!-- 可选外部库：离线时自动降级，不影响任何核心功能 -->
+  <script defer src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+  <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+</head>
+<body>
+  <!-- 顶部导航栏 -->
+  <header class="navbar">
+    <div class="navbar-inner">
+      <div class="brand-group">
+        <a href="#top" class="brand-logo">
+          <svg width="24" height="24" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M3 18L9 7L13.5 14L16.5 10L21 18H3Z" fill="#1E4D3B"/>
+            <path d="M9 7L11 10.5L9.5 11.2L8.2 9.8L6.8 11.5L9 7Z" fill="#E6F0EC"/>
+          </svg>
+          <span>Our Trip</span>
+        </a>
+        <span class="brand-divider"></span>
+        <span class="brand-members">Pei Kiak · Chun Lei · Suki</span>
+      </div>
+
+      <nav class="nav-links" aria-label="主导航">
+        <button class="nav-btn active" data-nav="top">首页</button>
+        <button class="nav-btn" data-nav="section-itinerary">行程</button>
+        <button class="nav-btn" data-nav="section-expenses">花费</button>
+        <button class="nav-btn" data-nav="section-extras" data-tab="checklist">清单</button>
+        <button class="nav-btn" id="btn-open-settings">设置</button>
+      </nav>
+
+      <button class="status-pill" id="sync-status-pill" title="查看同步与网络状态">
+        <span class="status-dot local" id="sync-status-dot"></span>
+        <span id="sync-status-text">本地自动保存</span>
+      </button>
+    </div>
+  </header>
+
+  <main class="container" id="top">
+    <!-- Hero 顶部九寨沟横幅 + 实时倒数计时 -->
+    <section class="hero-banner" aria-label="旅行横幅与倒数计时">
+      <div class="hero-overlay">
+        <div class="hero-left">
+          <span class="hero-kicker">TRAVEL TOGETHER</span>
+          <h1 class="hero-title">BFF成都旅行</h1>
+          <p class="hero-subtitle">和最好的朋友，看更大的世界。</p>
+          <div class="hero-dates">2027.09.22 — 09.26 · 5天4晚</div>
+          <div class="hero-tags">
+            <span>📍 九寨沟 · 四川</span>
+            <span>|</span>
+            <span>山水相逢 · 不负此行</span>
+          </div>
+        </div>
+
+        <div class="hero-countdown-card">
+          <div class="countdown-header">
+            <span class="countdown-title">⏱ 距出发 · 实时倒数 (新加坡 GMT+8)</span>
+            <span class="countdown-tagline">向山而行，和好朋友一起。</span>
+          </div>
+          <div id="countdown-display" class="countdown-grid">
+            <div class="countdown-box">
+              <span class="countdown-num" id="cd-days">--</span>
+              <span class="countdown-unit">Days 天</span>
+            </div>
+            <div class="countdown-box">
+              <span class="countdown-num" id="cd-hours">--</span>
+              <span class="countdown-unit">Hours 时</span>
+            </div>
+            <div class="countdown-box">
+              <span class="countdown-num" id="cd-minutes">--</span>
+              <span class="countdown-unit">Minutes 分</span>
+            </div>
+            <div class="countdown-box">
+              <span class="countdown-num" id="cd-seconds">--</span>
+              <span class="countdown-unit">Seconds 秒</span>
+            </div>
+          </div>
+          <div id="countdown-started" class="countdown-started hidden">旅行开始啦！🎉</div>
+          <div class="countdown-footer">✈ 三个人 · 一段旅程 · 更多回忆</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 航班资料：去程 & 回程 -->
+    <section class="grid-2" aria-label="航班资料">
+      <article class="flight-card" id="flight-card-outbound"></article>
+      <article class="flight-card" id="flight-card-inbound"></article>
+    </section>
+
+    <!-- 行程规划与每日展示（两栏布局） -->
+    <section class="grid-2" id="section-itinerary" aria-label="行程规划与每日行程">
+      <!-- 1. 安排每一天 -->
+      <div class="card">
+        <div class="section-header">
+          <div class="section-title-wrap">
+            <div class="section-icon">📅</div>
+            <div>
+              <h2 class="section-title"><span class="step-badge">1</span>安排每一天</h2>
+              <p class="section-sub">规划行程，记录灵感，让每一天都值得期待。</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="date-dots" id="plan-date-dots"></div>
+
+        <form id="itinerary-form" autocomplete="off">
+          <input type="hidden" id="itin-edit-id" value="" />
+          <div class="form-grid">
+            <div class="form-group">
+              <label class="form-label" for="itin-time">时间 Time</label>
+              <input type="time" id="itin-time" class="input" value="09:00" required />
+            </div>
+
+            <div class="form-group">
+              <label class="form-label" for="itin-location">
+                <span>地点 Location</span>
+              </label>
+              <div class="input-with-tag">
+                <input type="text" id="itin-location" class="input" placeholder="搜索或手动输入地点（如：九寨沟）" />
+                <span class="input-tag" id="places-badge">手动 / Places</span>
+              </div>
+            </div>
+
+            <div class="form-group full">
+              <label class="form-label" for="itin-activity">活动名称 Activity</label>
+              <input type="text" id="itin-activity" class="input" placeholder="例如：打卡大熊猫基地、火锅晚餐、九寨沟观光..." required />
+            </div>
+
+            <div class="form-group full">
+              <label class="form-label" for="itin-notes">备注 Notes</label>
+              <textarea id="itin-notes" class="textarea" placeholder="例如：提前预约门票、记得带外套、集合地点..."></textarea>
+            </div>
+
+            <div class="form-group full" style="display:flex;gap:8px;flex-direction:row;">
+              <button type="submit" class="btn btn-primary btn-block" id="btn-itin-submit">＋ 加入当天行程</button>
+              <button type="button" class="btn btn-outline hidden" id="btn-itin-cancel">取消编辑</button>
+            </div>
+          </div>
+        </form>
+      </div>
+
+      <!-- 2. 每日行程 -->
+      <div class="card">
+        <div class="section-header">
+          <div class="section-title-wrap">
+            <div class="section-icon">🗺</div>
+            <div>
+              <h2 class="section-title"><span class="step-badge">2</span>每日行程</h2>
+              <p class="section-sub">查看当天行程，调整顺序与导航，发现更多可能。</p>
+            </div>
+          </div>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-sort-time" title="按时间先后自动排序">⏱ 按时间排序</button>
+        </div>
+
+        <div class="date-dots" id="view-date-dots"></div>
+
+        <div class="day-heading-bar">
+          <div class="day-heading" id="view-day-heading">DAY 1 · 9月22日 (周三)</div>
+          <span style="font-size:12px;color:var(--text-muted);" id="view-day-count">0 个行程</span>
+        </div>
+
+        <div id="timeline-container"></div>
+
+        <!-- 地图预览与多点导航 -->
+        <div class="map-box">
+          <div id="google-map-canvas" class="map-canvas"></div>
+          <div id="map-fallback-view" class="map-fallback">
+            <div class="map-pins-list" id="map-pins-list"></div>
+            <div class="map-footer-bar">
+              <span class="map-badge" id="map-status-badge">📍 Google Maps · 地图与多点路线</span>
+              <div style="display:flex;gap:8px;flex-wrap:wrap;">
+                <a id="btn-open-gmaps" class="btn btn-outline btn-sm" target="_blank" rel="noopener">在 Google Maps 中打开</a>
+                <a id="btn-open-amap" class="btn btn-secondary btn-sm" target="_blank" rel="noopener">高德地图导航</a>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 3. 花费与分摊 -->
+    <section class="card" id="section-expenses" aria-label="花费与分摊">
+      <div class="section-header">
+        <div class="section-title-wrap">
+          <div class="section-icon">💰</div>
+          <div>
+            <h2 class="section-title"><span class="step-badge">3</span>花费与分摊</h2>
+            <p class="section-sub">记录每一笔开销，支持 SGD / CNY 双向换算，轻松分摊结算。</p>
+          </div>
+        </div>
+
+        <div class="rate-bar">
+          <span>⇄ 手动汇率</span>
+          <strong>1 SGD =</strong>
+          <input type="number" id="exchange-rate-input" class="rate-input" step="0.01" min="0.01" value="5.50" aria-label="手动汇率" />
+          <strong>CNY</strong>
+          <span style="font-size:11.5px;color:var(--text-muted);">示例汇率 · 修改不影响历史记录</span>
+        </div>
+      </div>
+
+      <div class="expense-layout">
+        <!-- 左侧：添加费用表单 -->
+        <div>
+          <form id="expense-form" autocomplete="off">
+            <input type="hidden" id="exp-edit-id" value="" />
+            <div class="expense-form-grid">
+              <div class="form-group">
+                <label class="form-label" for="exp-name">费用名称 Expense Name</label>
+                <input type="text" id="exp-name" class="input" placeholder="例如：火锅晚餐" required />
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="exp-category">类别 Category</label>
+                <select id="exp-category" class="select"></select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="exp-date">日期 Date</label>
+                <input type="date" id="exp-date" class="input" value="2027-09-22" required />
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="exp-paid-by">付款人 Paid by</label>
+                <select id="exp-paid-by" class="select"></select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="exp-currency">币种 Currency</label>
+                <select id="exp-currency" class="select">
+                  <option value="CNY">CNY (人民币)</option>
+                  <option value="SGD">SGD (新币)</option>
+                </select>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="exp-amount">金额 Amount</label>
+                <input type="number" id="exp-amount" class="input" step="0.01" min="0.01" placeholder="165.00" required />
+              </div>
+
+              <div class="form-group">
+                <label class="form-label">自动换算</label>
+                <div class="converted-pill" id="exp-converted-preview">≈ SGD 0.00</div>
+              </div>
+
+              <div class="form-group">
+                <label class="form-label" for="exp-notes">备注（选填）</label>
+                <input type="text" id="exp-notes" class="input" placeholder="备注说明" />
+              </div>
+            </div>
+
+            <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:12px;flex-wrap:wrap;">
+              <div>
+                <div class="form-label" style="margin-bottom:2px;">参与分摊成员 Included（至少选1人，付款人可不参与）</div>
+                <div class="checkbox-row" id="exp-included-group"></div>
+              </div>
+
+              <div style="display:flex;gap:8px;align-items:center;">
+                <button type="button" class="btn btn-outline hidden" id="btn-exp-cancel">取消编辑</button>
+                <button type="submit" class="btn btn-primary" id="btn-exp-submit">＋ 添加记录</button>
+              </div>
+            </div>
+          </form>
+        </div>
+
+        <!-- 右侧：分摊结算 -->
+        <aside class="settlement-panel" aria-label="自动分摊结算">
+          <div class="settlement-title">
+            <span>分摊结算</span>
+            <span style="font-size:12px;color:var(--text-muted);" id="settlement-unsettled-badge">未结清 SGD 0.00</span>
+          </div>
+          <div class="member-balance-list" id="member-balance-list"></div>
+          <div class="transfer-list" id="transfer-list"></div>
+        </aside>
+      </div>
+
+      <!-- 费用记录表格与筛选 -->
+      <div class="filter-bar">
+        <div class="filter-controls">
+          <input type="date" id="filter-date" class="input" style="width:auto;" title="按日期筛选" />
+          <select id="filter-category" class="select" style="width:auto;"></select>
+          <select id="filter-paidby" class="select" style="width:auto;"></select>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-reset-filters">清除筛选</button>
+        </div>
+        <div class="filter-controls">
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-export-excel">📊 Export Excel</button>
+          <button type="button" class="btn btn-outline btn-sm" id="btn-export-csv">📄 Export CSV</button>
+        </div>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>日期</th>
+              <th>费用名称</th>
+              <th>类别</th>
+              <th>币种</th>
+              <th>原始金额</th>
+              <th>折合 SGD</th>
+              <th>付款人</th>
+              <th>参与分摊</th>
+              <th>操作</th>
+            </tr>
+          </thead>
+          <tbody id="expense-table-body"></tbody>
+        </table>
+      </div>
+
+      <!-- 费用统计 Dashboard -->
+      <div class="stats-section">
+        <div class="section-header" style="margin-bottom:12px;">
+          <div>
+            <h3 style="margin:0;font-size:15.5px;">📈 费用统计 Dashboard</h3>
+            <p class="section-sub">每笔费用均按记录当时的汇率计算，不重复计算。</p>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button type="button" class="btn btn-sm btn-primary" id="btn-disp-sgd">显示 SGD</button>
+            <button type="button" class="btn btn-sm btn-outline" id="btn-disp-cny">显示 CNY</button>
+          </div>
+        </div>
+
+        <div class="kpi-grid" id="stats-kpi-grid"></div>
+
+        <div class="charts-grid">
+          <div class="chart-card">
+            <h4 class="chart-title">每日花费</h4>
+            <div id="chart-daily"></div>
+          </div>
+          <div class="chart-card">
+            <h4 class="chart-title">成员支付 vs 应承担</h4>
+            <div id="chart-members"></div>
+          </div>
+          <div class="chart-card">
+            <h4 class="chart-title">按费用类别统计</h4>
+            <div id="chart-categories"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 底部三大功能卡片（还原设计图底部三格结构，点击展开完整交互） -->
+    <section id="section-extras" aria-label="酒店、清单与三人同步">
+      <div class="grid-3">
+        <div class="feature-card active" data-extra-tab="hotels" id="card-tab-hotels">
+          <div class="feature-left">
+            <div class="section-icon">🏨</div>
+            <div>
+              <div class="feature-title">酒店与订单</div>
+              <div class="feature-sub" id="hotels-card-sub">保存预订信息，集中管理更方便。</div>
+            </div>
+          </div>
+          <span class="feature-pill" id="hotels-count-pill">0 间 ›</span>
+        </div>
+
+        <div class="feature-card" data-extra-tab="checklist" id="card-tab-checklist">
+          <div class="feature-left">
+            <div class="section-icon">🧳</div>
+            <div>
+              <div class="feature-title">行前清单</div>
+              <div class="feature-sub">打包不再遗忘，出发更轻松。</div>
+            </div>
+          </div>
+          <span class="feature-pill" id="checklist-count-pill">0/6 ›</span>
+        </div>
+
+        <div class="feature-card" data-extra-tab="sync" id="card-tab-sync">
+          <div class="feature-left">
+            <div class="section-icon">👥</div>
+            <div>
+              <div class="feature-title">三人同步与备份</div>
+              <div class="feature-sub">实时同步行程与花费，支持一键备份。</div>
+            </div>
+          </div>
+          <span class="feature-pill" id="sync-card-pill">管理 ›</span>
+        </div>
+      </div>
+
+      <!-- 酒店与订单面板 -->
+      <div class="card" id="panel-hotels" style="margin-top:14px;">
+        <div class="section-header">
+          <div>
+            <h3 style="margin:0;font-size:16px;">🏨 酒店与订单</h3>
+            <p class="section-sub">集中记录入住日期、地址、预订编号与导航链接（自动保存）。</p>
+          </div>
+        </div>
+
+        <form id="hotel-form" autocomplete="off" style="margin-bottom:16px;">
+          <input type="hidden" id="hotel-edit-id" value="" />
+          <div class="expense-form-grid">
+            <div class="form-group">
+              <label class="form-label" for="hotel-name">酒店名称</label>
+              <input type="text" id="hotel-name" class="input" placeholder="例如：成都太古里某某酒店" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="hotel-checkin">入住日期</label>
+              <input type="date" id="hotel-checkin" class="input" value="2027-09-22" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="hotel-checkout">退房日期</label>
+              <input type="date" id="hotel-checkout" class="input" value="2027-09-24" required />
+            </div>
+            <div class="form-group">
+              <label class="form-label" for="hotel-booking-ref">预订编号</label>
+              <input type="text" id="hotel-booking-ref" class="input" placeholder="例如：AGD-123456" />
+            </div>
+            <div class="form-group" style="grid-column:span 2;">
+              <label class="form-label" for="hotel-address">酒店地址</label>
+              <input type="text" id="hotel-address" class="input" placeholder="输入完整地址" />
+            </div>
+            <div class="form-group" style="grid-column:span 2;">
+              <label class="form-label" for="hotel-maps-url">Google Maps 导航链接（留空则自动按地址生成）</label>
+              <input type="url" id="hotel-maps-url" class="input" placeholder="https://maps.google.com/..." />
+            </div>
+            <div class="form-group full" style="grid-column:1/-1;">
+              <label class="form-label" for="hotel-notes">备注</label>
+              <input type="text" id="hotel-notes" class="input" placeholder="例如：含双早、14:00后入住、可寄存行李" />
+            </div>
+          </div>
+          <div style="margin-top:10px;display:flex;gap:8px;">
+            <button type="submit" class="btn btn-primary btn-sm" id="btn-hotel-submit">＋ 添加酒店订单</button>
+            <button type="button" class="btn btn-outline btn-sm hidden" id="btn-hotel-cancel">取消编辑</button>
+          </div>
+        </form>
+
+        <div id="hotels-list" class="grid-2"></div>
+      </div>
+
+      <!-- 行前清单面板 -->
+      <div class="card hidden" id="panel-checklist" style="margin-top:14px;">
+        <div class="section-header" style="margin-bottom:8px;">
+          <div>
+            <h3 style="margin:0;font-size:16px;">🧳 行前清单（三人共享）</h3>
+            <p class="section-sub">支持添加、编辑、删除及勾选完成，刷新网页自动保留。</p>
+          </div>
+          <strong style="color:var(--forest);font-size:15px;" id="checklist-progress-text">0 / 6 已完成</strong>
+        </div>
+
+        <div class="checklist-progress-bar">
+          <div class="checklist-progress-fill" id="checklist-progress-fill" style="width:0%"></div>
+        </div>
+
+        <form id="checklist-form" style="display:flex;gap:8px;margin-bottom:14px;">
+          <input type="text" id="checklist-input" class="input" placeholder="添加新的行前准备项目（例如：高反药、转换插头）..." required />
+          <button type="submit" class="btn btn-primary">＋ 添加</button>
+        </form>
+
+        <div id="checklist-items"></div>
+      </div>
+
+      <!-- 三人同步与数据备份面板 -->
+      <div class="card hidden" id="panel-sync" style="margin-top:14px;">
+        <div class="grid-2">
+          <div>
+            <h3 style="margin:0 0 8px;font-size:16px;">👥 三人在线同步（Supabase 免费方案）</h3>
+            <div class="notice-box" id="sync-panel-status" style="margin-bottom:12px;">
+              当前为本地自动保存模式。配置免费 Supabase 云端后，Pei Kiak、Chun Lei、Suki 三人可在手机和电脑实时同步，且未授权陌生人无法查看私人旅行资料。
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;">
+              <button type="button" class="btn btn-primary btn-sm" id="btn-sync-open-settings">⚙ 配置云端同步 / 登录</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-sync-now">🔄 立即同步</button>
+            </div>
+
+            <h4 style="margin:14px 0 8px;font-size:14.5px;">💾 数据导出与完整备份</h4>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-secondary btn-sm" id="btn-backup-excel">Export Expenses to Excel</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-backup-csv">Export Expenses to CSV</button>
+              <button type="button" class="btn btn-outline btn-sm" id="btn-backup-itinerary">Export Itinerary</button>
+              <button type="button" class="btn btn-primary btn-sm" id="btn-backup-all">Backup All Data (JSON)</button>
+              <label class="btn btn-outline btn-sm" style="cursor:pointer;">
+                导入备份 (JSON)
+                <input type="file" id="input-restore-backup" accept=".json" class="hidden" />
+              </label>
+            </div>
+          </div>
+
+          <div>
+            <h3 style="margin:0 0 8px;font-size:16px;">🕒 修改历史记录</h3>
+            <div class="history-list" id="history-list"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div><strong style="color:var(--forest);font-family:var(--font-serif);">Our Trip</strong> · 一起出发，慢慢探索。</div>
+    <div>BFF成都旅行 (2027.09.22 — 09.26) · Pei Kiak · Chun Lei · Suki</div>
+  </footer>
+
+  <!-- 手机端底部快捷导航栏 -->
+  <nav class="mobile-nav" aria-label="手机快捷导航">
+    <button class="mobile-nav-btn active" data-nav="top"><span>🏠</span><span>首页</span></button>
+    <button class="mobile-nav-btn" data-nav="section-itinerary"><span>📅</span><span>行程</span></button>
+    <button class="mobile-nav-btn" data-nav="section-expenses"><span>💰</span><span>花费</span></button>
+    <button class="mobile-nav-btn" data-nav="section-extras" data-tab="checklist"><span>🧳</span><span>清单</span></button>
+    <button class="mobile-nav-btn" id="btn-mobile-settings"><span>⚙</span><span>设置</span></button>
+  </nav>
+
+  <!-- 航班编辑弹窗 -->
+  <div class="modal-backdrop" id="modal-flight">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="flight-modal-title">
+      <div class="modal-header">
+        <h3 class="modal-title" id="flight-modal-title">编辑航班资料</h3>
+        <button type="button" class="btn btn-outline btn-xs" data-close-modal="modal-flight">✕ 关闭</button>
+      </div>
+      <div class="notice-box" style="margin-bottom:12px;">
+        提示：2027年9月最终航班时刻与航站楼请以 <a href="https://www.singaporeair.com" target="_blank" rel="noopener" style="text-decoration:underline;">Singapore Airlines 官网</a> 确认为准，确认后填入此处会自动保存。
+      </div>
+      <form id="flight-edit-form">
+        <input type="hidden" id="flight-edit-key" value="outbound" />
+        <div class="form-grid">
+          <div class="form-group">
+            <label class="form-label" for="fl-number">航班号码</label>
+            <input type="text" id="fl-number" class="input" required />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="fl-terminal">航站楼</label>
+            <input type="text" id="fl-terminal" class="input" placeholder="例如：T3 / T1（确认后填写）" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="fl-dep-airport">起飞机场</label>
+            <input type="text" id="fl-dep-airport" class="input" placeholder="例如：SIN 樟宜机场" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="fl-arr-airport">抵达机场</label>
+            <input type="text" id="fl-arr-airport" class="input" placeholder="例如：TFU 成都天府机场" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="fl-dep-time">起飞时间</label>
+            <input type="time" id="fl-dep-time" class="input" />
+          </div>
+          <div class="form-group">
+            <label class="form-label" for="fl-arr-time">抵达时间</label>
+            <input type="time" id="fl-arr-time" class="input" />
+          </div>
+          <div class="form-group full">
+            <label class="form-label" for="fl-notes">备注</label>
+            <textarea id="fl-notes" class="textarea" placeholder="例如：行李额度、值机柜台、座位号..."></textarea>
+          </div>
+        </div>
+        <div style="margin-top:14px;display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn btn-outline" data-close-modal="modal-flight">取消</button>
+          <button type="submit" class="btn btn-primary">保存航班信息</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 设置弹窗（成员身份、Google Places API、Supabase 云端三人同步） -->
+  <div class="modal-backdrop" id="modal-settings">
+    <div class="modal" role="dialog" aria-modal="true" aria-label="网站设置与三人云端同步">
+      <div class="modal-header">
+        <h3 class="modal-title">⚙ 网站设置与三人云端同步</h3>
+        <button type="button" class="btn btn-outline btn-xs" data-close-modal="modal-settings">✕ 关闭</button>
+      </div>
+
+      <div class="form-group" style="margin-bottom:14px;">
+        <label class="form-label" for="set-current-member">当前操作成员（用于记录修改历史）</label>
+        <select id="set-current-member" class="select"></select>
+      </div>
+
+      <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;" />
+
+      <h4 style="margin:0 0 6px;">🗺 Google Places &amp; Maps API Key（选填）</h4>
+      <p class="section-sub" style="margin-bottom:8px;">
+        不填写也可以正常手动输入地点并使用 Google Maps / 高德地图导航。填写后可启用地点自动联想和页面内地图标记。
+        <br /><strong>费用提示：</strong>Google Maps 平台需绑定信用卡但每月提供免费额度；如不想绑定，留空即可完全免费使用。
+      </p>
+      <div class="form-group" style="margin-bottom:14px;">
+        <input type="password" id="set-gmaps-key" class="input" placeholder="粘贴 Google Maps JavaScript & Places API Key（选填）" />
+      </div>
+
+      <hr style="border:none;border-top:1px solid var(--border);margin:14px 0;" />
+
+      <h4 style="margin:0 0 6px;">☁️ Supabase 三人实时同步（免费方案）</h4>
+      <p class="section-sub" style="margin-bottom:8px;">
+        填写你在 Supabase 免费项目获取的 Project URL 和 Publishable/Anon Key（公开 Key 配合数据库 RLS 权限，只有你们三人的账号能读写）。
+      </p>
+      <div class="form-grid" style="margin-bottom:10px;">
+        <div class="form-group full">
+          <label class="form-label" for="set-sb-url">Supabase Project URL</label>
+          <input type="url" id="set-sb-url" class="input" placeholder="https://xxxxx.supabase.co" />
+        </div>
+        <div class="form-group full">
+          <label class="form-label" for="set-sb-key">Supabase Anon Key</label>
+          <input type="password" id="set-sb-key" class="input" placeholder="粘贴 anon public key" />
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:14px;">
+        <button type="button" class="btn btn-primary btn-sm" id="btn-save-settings">保存配置</button>
+      </div>
+
+      <!-- 三人登录区 -->
+      <div class="notice-box" style="margin-bottom:10px;">
+        <strong>成员登录（启用云端同步后使用）</strong>
+        <div id="auth-logged-in-box" class="hidden" style="margin-top:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <span id="auth-user-email"></span>
+          <button type="button" class="btn btn-outline btn-xs" id="btn-auth-logout">退出登录</button>
+        </div>
+        <form id="auth-login-form" style="margin-top:8px;display:grid;grid-template-columns:1fr 1fr auto;gap:8px;">
+          <input type="email" id="auth-email" class="input" placeholder="你的登录邮箱" required />
+          <input type="password" id="auth-password" class="input" placeholder="密码" required />
+          <button type="submit" class="btn btn-primary btn-sm">登录</button>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast 轻提示 -->
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <!-- 核心模块脚本（支持直接双击打开及 GitHub Pages 部署） -->
+  <script defer src="js/constants.js"></script>
+  <script defer src="js/finance.js"></script>
+  <script defer src="js/state.js"></script>
+  <script defer src="js/maps.js"></script>
+  <script defer src="js/charts.js"></script>
+  <script defer src="js/export.js"></script>
+  <script defer src="js/sync.js"></script>
+  <script defer src="js/ui.js"></script>
+  <script defer src="js/app.js"></script>
+</body>
+</html>

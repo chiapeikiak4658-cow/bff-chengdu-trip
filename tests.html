@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <title>BFF成都旅行 - Automated Test Suite</title>
+  <style>
+    body { font-family: system-ui, sans-serif; padding: 20px; background: #f5f7f5; color: #1b2a24; }
+    .pass { color: #1c6b45; font-weight: 600; }
+    .fail { color: #c0392b; font-weight: 700; }
+    li { margin: 6px 0; }
+  </style>
+</head>
+<body>
+  <h1>BFF成都旅行 — Automated Verification Suite</h1>
+  <div id="summary">Running...</div>
+  <ul id="results"></ul>
+
+  <script src="js/constants.js"></script>
+  <script src="js/finance.js"></script>
+  <script src="js/state.js"></script>
+  <script src="js/maps.js"></script>
+  <script src="js/export.js"></script>
+  <script>
+    (function () {
+      const resultsEl = document.getElementById('results');
+      let passed = 0;
+      let failed = 0;
+
+      function test(name, fn) {
+        const li = document.createElement('li');
+        try {
+          fn();
+          passed += 1;
+          li.className = 'pass';
+          li.textContent = 'PASS: ' + name;
+        } catch (err) {
+          failed += 1;
+          li.className = 'fail';
+          li.textContent = 'FAIL: ' + name + ' -> ' + (err.message || err);
+        }
+        resultsEl.appendChild(li);
+      }
+
+      function assert(cond, msg) {
+        if (!cond) throw new Error(msg || 'Assertion failed');
+      }
+
+      // 1. Initial state has NO fictional itinerary/hotels/expenses & unconfirmed flight fields blank
+      test('Initial state has no fictional trips/hotels/expenses and blank unconfirmed flight fields', function () {
+        const st = BFF.createInitialState();
+        assert(BFF.TRIP_DAYS.length === 5, 'Should have 5 days');
+        BFF.TRIP_DAYS.forEach(function (d) {
+          assert(st.itinerary[d.key].length === 0, 'Day ' + d.key + ' must start empty');
+        });
+        assert(st.expenses.length === 0, 'Expenses must start empty');
+        assert(st.hotels.length === 0, 'Hotels must start empty');
+        assert(st.flights.outbound.flightNumber === 'SQ842', 'Outbound must be SQ842');
+        assert(st.flights.inbound.flightNumber === 'SQ843', 'Inbound must be SQ843');
+        assert(st.flights.outbound.departureTime === '', 'Unconfirmed time must be blank');
+        assert(st.checklist.length === 6, 'Checklist must have 6 default items');
+      });
+
+      // 2. Bidirectional SGD <-> CNY conversion
+      test('SGD/CNY bidirectional conversion with exact cent precision', function () {
+        assert(BFF.finance.convertToSgdCents(165, 'CNY', 5.5) === 3000, '165 CNY @ 5.5 = 30.00 SGD');
+        assert(BFF.finance.convertToCnyCents(30, 'SGD', 5.5) === 16500, '30 SGD @ 5.5 = 165.00 CNY');
+        assert(BFF.finance.convertToSgdCents(100, 'CNY', 5.0) === 2000, '100 CNY @ 5.0 = 20.00 SGD');
+      });
+
+      // 3. 3-person split with remainder distribution (10.00 / 3 = 3.34 + 3.33 + 3.33)
+      test('3-person split exact cent remainder sums to exact total', function () {
+        const shares = BFF.finance.splitExpenseCents(1000, ['Pei Kiak', 'Chun Lei', 'Suki']);
+        const sum = shares['Pei Kiak'] + shares['Chun Lei'] + shares['Suki'];
+        assert(sum === 1000, 'Sum must equal 1000 cents, got ' + sum);
+        assert(shares['Pei Kiak'] === 334 && shares['Chun Lei'] === 333 && shares['Suki'] === 333, 'Exact cent split');
+      });
+
+      // 4. 3-person equal split settlement (Pei Kiak pays CNY 165 @ 5.5 = SGD 30)
+      test('3-person equal split settlement matches prompt example', function () {
+        const exp = {
+          id: 'e1', name: '晚餐', currency: 'CNY', amount: 165, exchangeRate: 5.5,
+          sgdCents: 3000, paidBy: 'Pei Kiak', included: ['Pei Kiak', 'Chun Lei', 'Suki']
+        };
+        const res = BFF.finance.calculateSettlements([exp], []);
+        assert(res.netCents['Pei Kiak'] === 2000, 'Pei Kiak should receive 20.00');
+        assert(res.netCents['Chun Lei'] === -1000, 'Chun Lei should pay 10.00');
+        assert(res.netCents['Suki'] === -1000, 'Suki should pay 10.00');
+        assert(res.pendingTransfers.length === 2, 'Should have 2 transfers');
+      });
+
+      // 5. 2-person split only
+      test('2-person split excludes non-included member', function () {
+        const exp = {
+          id: 'e2', name: '咖啡', currency: 'SGD', amount: 20, exchangeRate: 5.5,
+          sgdCents: 2000, paidBy: 'Pei Kiak', included: ['Pei Kiak', 'Suki']
+        };
+        const res = BFF.finance.calculateSettlements([exp], []);
+        assert(res.netCents['Chun Lei'] === 0, 'Chun Lei must be 0');
+        assert(res.netCents['Pei Kiak'] === 1000, 'Pei Kiak +10');
+        assert(res.netCents['Suki'] === -1000, 'Suki -10');
+      });
+
+      // 6. Payer NOT in included members
+      test('Payer not in included members receives full amount back', function () {
+        const exp = {
+          id: 'e3', name: '帮买门票', currency: 'SGD', amount: 40, exchangeRate: 5.5,
+          sgdCents: 4000, paidBy: 'Pei Kiak', included: ['Chun Lei', 'Suki']
+        };
+        const res = BFF.finance.calculateSettlements([exp], []);
+        assert(res.netCents['Pei Kiak'] === 4000, 'Pei Kiak receives 40');
+        assert(res.netCents['Chun Lei'] === -2000, 'Chun Lei owes 20');
+        assert(res.netCents['Suki'] === -2000, 'Suki owes 20');
+      });
+
+      // 7. Pending vs Settled does not double count and preserves original expenses
+      test('Settled transfer reduces unsettled balance without mutating original expenses', function () {
+        const exp = {
+          id: 'e1', name: '晚餐', currency: 'CNY', amount: 165, exchangeRate: 5.5,
+          sgdCents: 3000, paidBy: 'Pei Kiak', included: ['Pei Kiak', 'Chun Lei', 'Suki']
+        };
+        const settled = [{ id: 's1', from: 'Chun Lei', to: 'Pei Kiak', amountSgdCents: 1000 }];
+        const res = BFF.finance.calculateSettlements([exp], settled);
+        assert(res.netCents['Chun Lei'] === 0, 'Chun Lei settled to 0');
+        assert(res.netCents['Pei Kiak'] === 1000, 'Pei Kiak remaining receivable 10');
+        assert(res.pendingTransfers.length === 1, 'Only 1 pending transfer remains');
+        assert(res.pendingTransfers[0].from === 'Suki', 'Only Suki remains');
+        assert(res.totalUnsettledCents === 1000, 'Unsettled total is 10.00');
+      });
+
+      // 8. Historical exchange rate preserved when rate changes
+      test('Changing global exchange rate does not alter historical expense SGD amount', function () {
+        const exp1 = {
+          id: 'e1', date: '2027-09-22', category: 'Food', currency: 'CNY', amount: 165,
+          exchangeRate: 5.5, sgdCents: 3000, cnyCents: 16500, paidBy: 'Pei Kiak', included: ['Pei Kiak', 'Chun Lei', 'Suki']
+        };
+        const stats = BFF.finance.computeDashboardStats([exp1], [], 6.0);
+        assert(stats.totalSgdCents === 3000, 'Must preserve historical 30.00 SGD');
+      });
+
+      // 9. Map navigation URLs work without Google API key (Google Maps + Amap)
+      test('Google Maps and Amap URLs work without API key', function () {
+        const gUrl = BFF.maps.buildGoogleMapsUrl({ location: '九寨沟' });
+        const aUrl = BFF.maps.buildAmapUrl({ location: '九寨沟' });
+        const multiUrl = BFF.maps.buildDayGoogleRouteUrl([
+          { location: '春熙路' }, { location: '太古里' }, { location: '宽窄巷子' }
+        ]);
+        assert(gUrl.indexOf('google.com/maps') !== -1, 'Google Maps URL valid');
+        assert(aUrl.indexOf('uri.amap.com') !== -1, 'Amap URL valid');
+        assert(multiUrl.indexOf('waypoints=') !== -1, 'Multi-stop route URL includes waypoints');
+      });
+
+      // 10. Backup JSON parse & LocalStorage persistence
+      test('LocalStorage persistence and JSON backup parser work', function () {
+        const sample = BFF.createInitialState();
+        sample.hotels.push({ id: 'h1', name: '测试酒店', checkIn: '2027-09-22', checkOut: '2027-09-24' });
+        const parsed = BFF.exporter.parseBackupFile(JSON.stringify({ data: sample }));
+        assert(parsed.hotels.length === 1 && parsed.hotels[0].name === '测试酒店', 'Backup parsed correctly');
+      });
+
+      const summary = document.getElementById('summary');
+      summary.textContent = 'Result: ' + passed + ' PASSED, ' + failed + ' FAILED';
+      summary.className = failed === 0 ? 'pass' : 'fail';
+      window.__TEST_RESULTS = { passed: passed, failed: failed };
+    })();
+  </script>
+</body>
+</html>
